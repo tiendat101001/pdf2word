@@ -25,7 +25,7 @@ pick one.
 To build the single-file `dist/pdf2word.exe` (needs `pip install pyinstaller`):
 
 ```bash
-pyinstaller --onefile --windowed --name pdf2word --paths . --hidden-import PIL._tkinter_finder pdf2word_app.py
+pyinstaller --onefile --windowed --name pdf2word --paths . --hidden-import PIL._tkinter_finder --collect-all pypdfium2 --collect-all pypdfium2_raw pdf2word_app.py
 ```
 
 ## What it handles, and what it does not
@@ -35,8 +35,9 @@ pyinstaller --onefile --windowed --name pdf2word --paths . --hidden-import PIL._
 | PDF with a text layer (Word "Save as PDF" / "Print to PDF") | Converted |
 | Fractions, roots, indices, powers, `{` systems, Vietnamese text | Native Word objects |
 | Scanned or photographed pages | **Not converted**; a warning is shown |
-| Pictures, drawn figures, bordered tables | **Not copied**; pictures are reported |
-| PDFs from LaTeX or other tools | Untested |
+| Pictures, drawn figures, bordered tables (Word PDFs) | **Not copied**; pictures are reported |
+| Single-column LaTeX papers | Converted (see below); newer, check the result |
+| Two-column LaTeX layouts, other tools | Not supported / untested |
 
 Developed against one 6-page Vietnamese maths paper. Check the first few
 conversions from a new source against the PDF.
@@ -50,6 +51,16 @@ conversions from a new source against the PDF.
    is a fraction, a rule after `√` is a root, a tall `{` owns the rows beside it.
 3. `docxout.py` writes OMML equations, tab stops at the PDF positions, and
    borderless tables where answers wrap inside columns.
+
+## LaTeX papers
+
+Chosen automatically from the PDF's fonts. The code is in `pdf2word/tex/`, and
+the plan and limits are in `docs/latex-plan.md`. Figures are copied as pictures,
+so their text is not editable. To check a conversion:
+
+```bash
+python tests/check_latex.py paper.pdf paper.docx rendered.pdf
+```
 
 ## Why no OCR or formula model
 

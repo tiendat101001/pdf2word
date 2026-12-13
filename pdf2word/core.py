@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from .docxout import Writer
 from .layout import body_size, page_lines
 from .pdfread import read_pdf
+from .tex import convert_tex, is_tex_pdf
 
 
 class ScanError(ValueError):
@@ -19,6 +20,7 @@ ENGLISH = {
     "no_text": "page {page}: no text layer (scanned image?) - this page was not converted",
     "unreadable": "page {page}: {count} symbol(s) unreadable, shown as \ufffd",
     "pictures": "page {page}: {count} picture(s) not copied",
+    "latex": "LaTeX PDF (support is new): compare equations, tables and figures with the PDF",
     "scan": "FAILED: the PDF has no text layer (it is a scan); this converter cannot read it yet",
     "failed": "FAILED: {detail}",
 }
@@ -57,6 +59,13 @@ class Report:
 def convert(source: str, output: str) -> Report:
     start = time.time()
     report = Report(source, output)
+    if is_tex_pdf(source):
+        report.pages, notes = convert_tex(source, output)
+        if any(code == "scan" for code, _, _ in notes):
+            raise ScanError(source)
+        report.warnings += [Note(code, page=page, count=count) for code, page, count in notes]
+        report.seconds = time.time() - start
+        return report
     pages = read_pdf(source)
     report.pages = len(pages)
 

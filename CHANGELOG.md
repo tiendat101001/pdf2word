@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (unreleased, branch `latex-support`)
+
+- New: single-column LaTeX papers. Equations become native Word equations,
+  figures become pictures, booktabs tables become Word tables.
+
 ## 1.0.1 (2026-12-14)
 
 - Fixed: table properties were written in an order the Word schema rejects, so

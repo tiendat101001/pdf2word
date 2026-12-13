@@ -1,4 +1,5 @@
 pdfminer.six>=20231228
 fonttools>=4.40
 python-docx>=1.1
+pypdfium2>=4.30  # renders figures of LaTeX papers
 pillow>=10.0   # only for the desktop window
