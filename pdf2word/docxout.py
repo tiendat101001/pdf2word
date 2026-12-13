@@ -139,6 +139,13 @@ def _structure(a: Node):
     raise ValueError(a.kind)
 
 
+def set_zoom(doc):
+    """python-docx's template omits an attribute that the Word schema requires."""
+    zoom = doc.settings.element.find(qn("w:zoom"))
+    if zoom is not None:
+        zoom.set(qn("w:percent"), "100")
+
+
 # ------------------------------------------------- wrapped option columns ---
 OPTION = re.compile(r"^[A-D][.)]")
 
@@ -349,8 +356,8 @@ class Writer:
         indent = OxmlElement("w:tblInd")
         indent.set(qn("w:w"), str(round((edges[0] - self.left) * 20)))
         indent.set(qn("w:type"), "dxa")
-        props.append(indent)
-        props.append(margins)
+        props.insert_element_before(indent, "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
+        props.insert_element_before(margins, "w:tblLook")
         for i, (cell, col) in enumerate(zip(table.rows[0].cells, columns)):
             width = Pt(edges[i + 1] - edges[i])
             cell.width = table.columns[i].width = width
@@ -432,4 +439,5 @@ class Writer:
             fmt.space_before = Pt(round(gap * scale, 1))
 
     def save(self, path: str):
+        set_zoom(self.doc)
         self.doc.save(path)

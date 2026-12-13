@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-12-14)
+
+- Fixed: table properties were written in an order the Word schema rejects, so
+  Word could report unreadable content.
+
 ## 1.0.0 (2026-12-14)
 
 First stable release, for PDFs exported from Microsoft Word.
