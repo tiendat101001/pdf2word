@@ -1,0 +1,4 @@
+pdfminer.six>=20231228
+fonttools>=4.40
+python-docx>=1.1
+pillow>=10.0   # only for the desktop window

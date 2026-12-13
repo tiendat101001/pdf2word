@@ -1,0 +1,14 @@
+# Changelog
+
+## 1.0.0 (2026-12-14)
+
+First stable release, for PDFs exported from Microsoft Word.
+
+- Native, editable Word equations rebuilt from the PDF's own glyphs; no AI model,
+  no internet.
+- Keeps page size, indents, answer columns and page breaks.
+- Command line (files or folders, all CPU cores) and a Vietnamese desktop window
+  with light/dark themes.
+
+Known limits: scanned pages, pictures and bordered tables are not converted.
+PDFs made with LaTeX are not supported.
