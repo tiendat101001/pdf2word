@@ -1,9 +1,12 @@
 # Changelog
 
-## 1.1.0 (unreleased, branch `latex-support`)
+## 1.1.0 (2026-12-14)
 
 - New: single-column LaTeX papers. Equations become native Word equations,
   figures become pictures, booktabs tables become Word tables.
+- New: pictures in Word PDFs are copied, in their place between the lines.
+- Fixed: the output uses the PDF's body font instead of always Times New Roman.
+- Fixed: a hat or bar drawn over a letter in an equation stays on that letter.
 
 ## 1.0.1 (2026-12-14)
 

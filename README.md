@@ -1,83 +1,102 @@
-# pdf2word — offline PDF to editable Word for exam papers
+# pdf2word — chuyển PDF sang Word ngay trên máy, không cần mạng
 
-Converts a PDF that was exported from Word into a `.docx` with **native, editable
-Word equations**, keeping page size, indents, answer columns and page breaks.
-No AI model, no GPU, no internet.
+**Tiếng Việt** · [English](README.en.md)
 
-## Use
+Chuyển file PDF thành file `.docx` với **công thức toán sửa được ngay trong Word**,
+giữ khổ giấy, thụt lề, cột đáp án, hình ảnh và ngắt trang. Không dùng mô hình AI,
+không cần card đồ họa, không gửi file đi đâu.
+
+## Tải về và dùng (Windows)
+
+1. Vào trang [Releases](../../releases/latest), tải file `pdf2word.exe`.
+2. Mở file vừa tải, không cần cài thêm gì. Nếu Windows báo "Windows protected your
+   PC" (vì file chưa được ký số), bấm **More info** → **Run anyway**.
+3. Bấm **Chọn file PDF…** (chọn được nhiều file), đợi chuyển xong rồi bấm
+   **Mở thư mục kết quả**. File Word nằm cùng thư mục với file PDF.
+
+Mỗi file có một dòng kết quả:
+
+| Trạng thái | Ý nghĩa |
+|---|---|
+| `Xong` | Chuyển xong, không có cảnh báo |
+| `Cần kiểm tra` | Chuyển xong, hãy xem các dòng bắt đầu bằng `!` |
+| `Lỗi` | Không chuyển được, lý do ghi ở dòng `!` |
+
+File đã có sẵn không bị ghi đè (file mới sẽ tên là `de (2).docx`).
+
+## Làm được gì, chưa làm được gì
+
+| Đầu vào | Kết quả |
+|---|---|
+| PDF xuất từ Word ("Save as PDF" / "Print to PDF") | Chuyển được |
+| Phân số, căn, chỉ số, lũy thừa, hệ phương trình `{`, tiếng Việt | Thành đối tượng Word, sửa được |
+| Hình ảnh trong PDF từ Word | Chép sang dạng ảnh, chữ trong ảnh không sửa được |
+| Bài báo LaTeX một cột | Chuyển được (tính năng mới, nên đối chiếu lại) |
+| File quét hoặc ảnh chụp | **Chưa đọc được**, có thông báo |
+| Hình chìm (watermark), ảnh nền, biểu tượng nhỏ giữa dòng | **Không chép**, có thông báo |
+| Hình vẽ bằng nét, bảng có viền trong PDF từ Word | **Không chép** |
+| Màu chữ, màu đường dẫn | **Không giữ** |
+| LaTeX hai cột, PDF từ công cụ khác | Chưa hỗ trợ / chưa thử |
+
+Công cụ mới được phát triển và thử trên một số ít tài liệu (đề cương toán, bài giảng,
+một bài báo LaTeX). Với nguồn PDF mới, hãy đối chiếu vài file đầu với bản gốc.
+
+## Chạy từ mã nguồn
+
+Cần Python 3.10 trở lên.
 
 ```bash
 pip install -r requirements.txt
 
-python -m pdf2word                       # opens a small window
-python -m pdf2word exam.pdf              # writes exam.docx next to it
-python -m pdf2word folder/ -o out/       # whole folder, all CPU cores
+python -m pdf2word                       # mở cửa sổ
+python -m pdf2word exam.pdf              # tạo exam.docx cạnh file PDF
+python -m pdf2word folder/ -o out/       # cả thư mục, dùng hết các nhân CPU
 ```
 
-Existing files are never overwritten (`exam (2).docx` is used instead).
-
-The window is in Vietnamese. Each file gets a row marked `Xong`, `Cần kiểm tra`
-or `Lỗi`, with the reason on the lines starting with `!`. **Mở thư mục kết quả**
-opens File Explorer with the Word file selected; it turns green when all is well
-and orange when something needs checking. Light/dark follows Windows until you
-pick one.
-
-To build the single-file `dist/pdf2word.exe` (needs `pip install pyinstaller`):
+Tự đóng gói file `dist/pdf2word.exe`:
 
 ```bash
+pip install pyinstaller
 pyinstaller --onefile --windowed --name pdf2word --paths . --hidden-import PIL._tkinter_finder --collect-all pypdfium2 --collect-all pypdfium2_raw pdf2word_app.py
 ```
 
-## What it handles, and what it does not
+## Cách hoạt động
 
-| Input | Result |
-|---|---|
-| PDF with a text layer (Word "Save as PDF" / "Print to PDF") | Converted |
-| Fractions, roots, indices, powers, `{` systems, Vietnamese text | Native Word objects |
-| Scanned or photographed pages | **Not converted**; a warning is shown |
-| Pictures, drawn figures, bordered tables (Word PDFs) | **Not copied**; pictures are reported |
-| Single-column LaTeX papers | Converted (see below); newer, check the result |
-| Two-column LaTeX layouts, other tools | Not supported / untested |
+PDF xuất từ Word vẫn giữ từng ký tự kèm vị trí, cỡ chữ và font, nên công cụ đọc
+thẳng dữ liệu đó thay vì nhận dạng ảnh:
 
-Developed against one 6-page Vietnamese maths paper. Check the first few
-conversions from a new source against the PDF.
+1. `pdfread.py` đọc mọi ký tự, đường kẻ mảnh và vị trí hình ảnh. Ký tự không có
+   mã Unicode (chữ số nhỏ, ngoặc và căn kéo dài) được giải qua bảng `GSUB`/`MATH`
+   của font nhúng trong file.
+2. `layout.py` dựng lại công thức từ hình học: đường kẻ có nội dung trên và dưới là
+   phân số, đường kẻ sau `√` là căn, ngoặc `{` cao gom các dòng bên cạnh.
+3. `docxout.py` ghi công thức dạng OMML của Word, đặt tab đúng vị trí trong PDF,
+   dùng bảng không viền cho đáp án xuống dòng theo cột và chèn hình giữa các dòng.
 
-## How it works
+Bài báo LaTeX được tự nhận biết và xử lý riêng trong `pdf2word/tex/`: đọc tên ký tự
+của font Type1, dựng phân số, tổng, ngoặc lớn, chuyển hình vẽ thành ảnh và bảng
+booktabs thành bảng Word. Hạn chế: mới thử với một bài báo; chữ trong hình không
+sửa được; file Word dùng Times New Roman và Cambria Math nên chỗ xuống dòng khác
+PDF gốc.
 
-1. `pdfread.py` reads every glyph (position, size, font) and every thin rule.
-   Glyphs without Unicode (small digits, stretched braces and roots) are resolved
-   through the OpenType `GSUB`/`MATH` tables of the embedded font.
-2. `layout.py` builds equations from geometry: a rule with content above and below
-   is a fraction, a rule after `√` is a root, a tall `{` owns the rows beside it.
-3. `docxout.py` writes OMML equations, tab stops at the PDF positions, and
-   borderless tables where answers wrap inside columns.
+Công cụ không dùng OCR hay mô hình nhận dạng công thức vì khi thử trên 167 công
+thức, các mô hình nhỏ chạy CPU chỉ đúng hoàn toàn khoảng 64–68 %.
 
-## LaTeX papers
-
-Chosen automatically from the PDF's fonts. The code is in `pdf2word/tex/`, and
-the plan and limits are in `docs/latex-plan.md`. Figures are copied as pictures,
-so their text is not editable. To check a conversion:
+## Kiểm thử
 
 ```bash
-python tests/check_latex.py paper.pdf paper.docx rendered.pdf
+python tests/compare_docx.py mau.docx ket_qua.docx               # so với file Word chuẩn
+python tests/check_latex.py paper.pdf paper.docx rendered.pdf    # kiểm tra bài báo LaTeX
 ```
 
-## Why no OCR or formula model
+## Thư viện sử dụng
 
-On perfect crops of this paper's 167 equations, tiny CPU models were not accurate
-enough for unattended use (`tests/bench_formula_model.py`):
+[pdfminer.six](https://github.com/pdfminer/pdfminer.six),
+[fontTools](https://github.com/fonttools/fonttools),
+[python-docx](https://github.com/python-openxml/python-docx),
+[pypdfium2](https://github.com/pypdfium2-team/pypdfium2) và
+[Pillow](https://github.com/python-pillow/Pillow), mỗi thư viện theo giấy phép riêng.
 
-| Model | Exact | Time per equation |
-|---|---|---|
-| PP-FormulaNet-S | 64.1 % | 0.67 s |
-| PP-FormulaNet_plus-S | 67.7 % | 0.67 s |
+## Giấy phép
 
-Reading the PDF's own glyphs converts all 6 pages in about 1.2 s.
-
-## Testing
-
-```bash
-python tests/compare_docx.py reference.docx candidate.docx
-```
-
-`tools/pdf_ocr_docx/` holds the earlier OCR experiments and is not used.
+[MIT](LICENSE)
