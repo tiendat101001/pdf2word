@@ -26,7 +26,6 @@ WARNING_TEXT = {
     "no_text": "Trang {page}: không có chữ (ảnh quét?), trang này chưa được chuyển.",
     "unreadable": "Trang {page}: {count} ký hiệu không đọc được, hiển thị là �.",
     "pictures": "Trang {page}: {count} hình ảnh chưa được chép sang.",
-    "latex": "File LaTeX (tính năng mới): hãy đối chiếu công thức, bảng và hình với PDF.",
     "scan": "Đây là file quét (ảnh chụp), công cụ chưa đọc được.",
     "failed": "Không chuyển được file này. Chi tiết: {detail}",
 }

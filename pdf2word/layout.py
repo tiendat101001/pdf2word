@@ -6,9 +6,11 @@ Node kinds
   rad    parts: body, deg         (radical sign touching the start of a rule)
   sys    parts: rows              (tall "{" with the rows it spans)
   script parts: base, sup, sub    (smaller glyphs raised or lowered)
+  acc    parts: base, mark        (hat, bar or arrow over a letter)
 """
 from __future__ import annotations
 
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -209,6 +211,20 @@ def attach_scripts(atoms: list[Node]) -> list[Node]:
     return out
 
 
+def apply_accents(items: list[Node]) -> list[Node]:
+    """Equation accents are drawn as their own combining glyph above the letter."""
+    for mark in [i for i in items if i.math and len(i.text) == 1 and unicodedata.combining(i.text)]:
+        under = [i for i in items if i is not mark and i.kind == "g" and i.text[:1].isalpha()
+                 and i.x0 - 1 <= mark.cx <= i.x1 + 2 and -1 <= i.top - mark.bottom < 0.6 * i.size]
+        if not under:
+            continue
+        base = min(under, key=lambda i: abs(i.cx - mark.cx))
+        node = _group("acc", [base, mark], base.base, base.size, letter=base, mark=mark.text)
+        node.text = base.text
+        items = [node if i is base else i for i in items if i is not mark]
+    return items
+
+
 def page_lines(page: Page, s: float) -> list[Line]:
     items = []
     for g in page.glyphs:
@@ -218,6 +234,7 @@ def page_lines(page: Page, s: float) -> list[Line]:
                 prev.x1 = g.x1
             continue
         items.append(leaf(g))
+    items = apply_accents(items)
     for rule in sorted(page.rules, key=lambda r: r.x1 - r.x0):  # innermost first
         items = _apply_rule(items, rule, s)
     items = _apply_braces(items, s)

@@ -20,6 +20,8 @@ from pdfminer.pdfpage import PDFPage
 from pdfminer.pdfparser import PDFParser
 from pdfminer.pdftypes import resolve1
 
+from .pictures import Picture
+
 SYSTEM_MATH_FONT = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "cambria.ttc")
 
 
@@ -35,6 +37,7 @@ class Glyph:
     math: bool = False
     bold: bool = False
     italic: bool = False
+    family: str = ""     # font family, e.g. "Arial"
 
 
 @dataclass
@@ -51,7 +54,7 @@ class Page:
     glyphs: list[Glyph] = field(default_factory=list)
     rules: list[Rule] = field(default_factory=list)
     unresolved: int = 0
-    images: int = 0
+    pictures: list[Picture] = field(default_factory=list)
     producer: str = ""   # PDF "Producer"/"Creator" metadata
 
 
@@ -60,6 +63,7 @@ class FontInfo:
 
     def __init__(self, pdffont):
         self.math = self.bold = self.italic = False
+        self.family = ""
         self.ttf: TTFont | None = None
         self._maps: list[tuple[TTFont, dict, dict]] | None = None
         self._bounds: dict[int, tuple[float, float]] = {}
@@ -69,6 +73,8 @@ class FontInfo:
             try:
                 self.ttf = TTFont(io.BytesIO(resolve1(stream).get_data()), lazy=True)
                 name = (self.ttf["name"].getDebugName(4) if "name" in self.ttf else None) or name
+                if "name" in self.ttf:
+                    self.family = self.ttf["name"].getDebugName(1) or ""
                 if "head" in self.ttf:
                     self.bold = bool(self.ttf["head"].macStyle & 1)
                     self.italic = bool(self.ttf["head"].macStyle & 2)
@@ -207,7 +213,10 @@ def _convert(layout, fonts: dict[int, FontInfo]) -> Page:
             elif isinstance(obj, LTFigure):
                 walk(obj)
             elif type(obj).__name__ == "LTImage":
-                page.images += 1
+                box = Picture(max(0, obj.x0), max(0, page.height - obj.y1),
+                              min(page.width, obj.x1), min(page.height, page.height - obj.y0))
+                if box.x1 - box.x0 > 4 and box.bottom - box.top > 4:
+                    page.pictures.append(box)
 
     def add_char(c):
         info = fonts.get(id(c.pdffont))
@@ -230,7 +239,7 @@ def _convert(layout, fonts: dict[int, FontInfo]) -> Page:
         ink = info.bounds(c.cid)
         top, bottom = (base - ink[1] * size, base - ink[0] * size) if ink else (base - 0.7 * size, base + 0.2 * size)
         page.glyphs.append(Glyph(text, c.x0, c.x1, base, size, top, bottom,
-                                 info.math, info.bold, info.italic))
+                                 info.math, info.bold, info.italic, info.family))
 
     walk(layout)
     return page

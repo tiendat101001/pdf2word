@@ -5,6 +5,7 @@ vertical layout with space-before, and each PDF page starts a new Word page.
 """
 from __future__ import annotations
 
+import io
 import re
 import unicodedata
 
@@ -15,6 +16,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 
 from .layout import Line, Node, attach_scripts
+from .pictures import Picture
 
 TEXT_FONT = "Times New Roman"
 MATH_FONT = "Cambria Math"
@@ -126,6 +128,8 @@ def _structure(a: Node):
         rows = [m("e", *math_elements(r)) for r in p["rows"]]
         inner = [m("eqArr", *rows)] if len(rows) > 1 else math_elements(p["rows"][0])
         return m("d", m("dPr", m("begChr", val="{"), m("endChr", val="")), m("e", *inner))
+    if a.kind == "acc":
+        return m("acc", m("accPr", m("chr", val=p["mark"])), m("e", *math_elements([p["letter"]])))
     if a.kind == "paren":
         return m("d", m("e", *math_elements(p["body"])))
     if a.kind == "script":
@@ -144,6 +148,18 @@ def set_zoom(doc):
     zoom = doc.settings.element.find(qn("w:zoom"))
     if zoom is not None:
         zoom.set(qn("w:percent"), "100")
+
+
+def picture_rows(pictures: list[Picture]) -> list[list[Picture]]:
+    """Group pictures that overlap vertically, top to bottom, each row left to right."""
+    rows: list[list[Picture]] = []
+    for p in sorted(pictures, key=lambda p: p.top):
+        if rows and min(rows[-1][-1].bottom, p.bottom) - p.top > 0.5 * min(p.bottom - p.top,
+                                                                        rows[-1][-1].bottom - rows[-1][-1].top):
+            rows[-1].append(p)
+        else:
+            rows.append([p])
+    return [sorted(row, key=lambda p: p.x0) for row in rows]
 
 
 # ------------------------------------------------- wrapped option columns ---
@@ -285,7 +301,8 @@ def add_text(par, text: str, style, scale: float = 1.0):
 
 
 class Writer:
-    def __init__(self, width: float, height: float, s: float, left: float, right: float, top: float, bottom: float):
+    def __init__(self, width: float, height: float, s: float, left: float, right: float, top: float, bottom: float,
+                 font: str = TEXT_FONT):
         self.s, self.left, self.right = s, left, right
         self.doc = Document()
         sec = self.doc.sections[0]
@@ -294,11 +311,11 @@ class Writer:
         sec.right_margin = Pt(max(width - right - 4, 18))  # slack against rounding re-wraps
         sec.top_margin, sec.bottom_margin = Pt(top), Pt(bottom)
         normal = self.doc.styles["Normal"]
-        normal.font.name = TEXT_FONT
+        normal.font.name = font
         normal.font.size = Pt(round(s * 2) / 2)
         rfonts = normal.element.rPr.find(qn("w:rFonts"))
-        rfonts.set(qn("w:eastAsia"), TEXT_FONT)
-        rfonts.set(qn("w:cs"), TEXT_FONT)
+        rfonts.set(qn("w:eastAsia"), font)
+        rfonts.set(qn("w:cs"), font)
         fmt = normal.paragraph_format
         fmt.space_before = fmt.space_after = Pt(0)
         fmt.line_spacing = 1.0
@@ -383,26 +400,75 @@ class Writer:
         for group in paragraphs(pending, self.s, self.right):
             yield "par", group, None
 
-    def page(self, lines: list[Line], first_page: bool):
-        s = self.s
-        prev: Line | None = None
+    def page(self, lines: list[Line], first_page: bool, pictures: list[Picture] = ()):
+        """One PDF page = one Word page; pictures go between the lines they separated."""
+        self.breaking = not first_page
         gaps, used = [], 0.0  # (paragraph format, space before) and estimated text height
-        for index, (kind, group, columns) in enumerate(self.blocks(lines)):
+        above: float | None = None   # bottom of the picture just written
+        rest = list(lines)
+        prev: Line | None = None
+        for row in picture_rows(pictures):
+            middle = (min(p.top for p in row) + max(p.bottom for p in row)) / 2
+            before = [ln for ln in rest if ln.base < middle]
+            rest = rest[len(before):]
+            prev, height = self.text(before, prev, above, gaps)
+            used += height
+            floor = prev.bottom if prev is not None else above
+            fmt, height = self.picture_row(row)
+            if floor is not None:
+                gaps.append((fmt, max(0.0, min(p.top for p in row) - floor - 2)))
+            used += height
+            prev, above = None, max(p.bottom for p in row)
+        used += self.text(rest, prev, above, gaps)[1]
+        self.fit(gaps, used)
+
+    def paragraph(self):
+        par = self.doc.add_paragraph()
+        if self.breaking:
+            par.paragraph_format.page_break_before = True
+            self.breaking = False
+        return par
+
+    def picture_row(self, row: list[Picture]):
+        """Pictures that sit side by side share one paragraph."""
+        par = self.paragraph()
+        fmt = par.paragraph_format
+        start, end = row[0].x0, max(p.x1 for p in row)
+        wide = sum(p.x1 - p.x0 for p in row)
+        scale = min(1.0, (self.right + 4 - min(start, self.left)) / wide)
+        if abs((start + end) / 2 - (self.left + self.right) / 2) < 8:
+            par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        else:
+            fmt.left_indent = Pt(round(start - self.left, 1))
+        for i, picture in enumerate(row):
+            if i and picture.x0 - row[i - 1].x1 > 6:
+                par.add_run(" ")
+            run = par.add_run()
+            run.add_picture(io.BytesIO(picture.png), width=Pt((picture.x1 - picture.x0) * scale))
+            for inline in run._r.xpath(".//wp:inline"):
+                for side in ("distT", "distB", "distL", "distR"):
+                    inline.set(side, "0")   # LibreOffice pads the picture when these are absent
+        return fmt, scale * max(p.bottom - p.top for p in row) + 2
+
+    def text(self, lines: list[Line], prev: Line | None, above: float | None, gaps: list):
+        """Write a run of lines; returns the last line and the height used."""
+        s, used = self.s, 0.0
+        for kind, group, columns in self.blocks(lines):
             head = group[0]
             if kind == "table":
-                if index == 0 and not first_page:
-                    self.doc.add_paragraph().paragraph_format.page_break_before = True
+                if self.breaking:
+                    self.paragraph()
                 self.table(columns)
                 used += sum(line_height(ln, s) for ln in group)
                 prev = group[-1]
                 continue
-            par = self.doc.add_paragraph()
+            par = self.paragraph()
             fmt = par.paragraph_format
-            if index == 0 and not first_page:
-                fmt.page_break_before = True
             if prev is not None:
                 extra = max(0, head.base - head.top - 0.9 * s) + max(0, prev.bottom - prev.base - 0.25 * s)
                 gaps.append((fmt, max(0, head.base - prev.base - 1.15 * s - extra)))
+            elif above is not None:
+                gaps.append((fmt, max(0, head.top - above - 0.3 * s)))
             used += sum(line_height(ln, s) for ln in group)
             prev = group[-1]
 
@@ -427,7 +493,7 @@ class Writer:
 
             for n, line in enumerate(group):
                 self.emit(par, line, group[n - 1] if n else None)
-        self.fit(gaps, used)
+        return prev, used
 
     def fit(self, gaps, used: float):
         """Apply the vertical gaps, shrinking them if the page would overflow."""
